@@ -42,7 +42,7 @@
 
 这种技术是在开源的工作流引擎的基础之上进行的二次开发，把activiti之流当做底层的技术底座，进行了一些封装，一般的技术架构如下图所示：
 
-![流程图片](http://assets.processon.com/chart_image/6194b13a637689783e3bc8e1.png)
+![流程图片](http://assets.processon.com/chart_image/6194b13a637689783e3bc8e1.png?)
 
 使用的时候，Client直接调用审批流API接口，然后进行相应的逻辑处理，最后调用工作流引擎，完成整个流程
 
@@ -104,7 +104,7 @@
 
 如下图所示：
 
-![流程图片](http://assets.processon.com/chart_image/60f77ee707912919eb958a7c.png)
+![流程图片](http://assets.processon.com/chart_image/60f77ee707912919eb958a7c.png?)
 
 对于流程执行来讲，业内一般采用以下两种技术：
 
@@ -113,7 +113,7 @@
 
 我们使用的并不是二者之一，而是基于无限状态机模型的一种技术实现，如下图：
 
-![流程图片](http://assets.processon.com/chart_image/60f7fc340e3e74405e60144d.png)
+![流程图片](http://assets.processon.com/chart_image/60f7fc340e3e74405e60144d.png?)
 
 这种技术的本质是个循环，其设计灵感来自于CPU的执行逻辑，不断的读取状态，接下来对状态进行处理，处理的结果也是一个状态，然后继续，直到没有状态或状态暂时无法处理，这里面还有个类似与中断的唤醒状态的逻辑，鉴于保密原则，此处不在展开
 
@@ -129,7 +129,7 @@
 
 第一层为ISM，也就是无限状态机，是个微内核，其概念模型如下图所示
 
-![流程图片](http://assets.processon.com/chart_image/60f7fc261e085348206e7bca.png)
+![流程图片](http://assets.processon.com/chart_image/60f7fc261e085348206e7bca.png?)
 
 
 Func是一个状态转换器，其有两个方法，一个是transfer()，用来消费一个State，然后，生产一个State，另一个是eventHandle，用来消费一个消息，然后生产一个State；Funs维护着Func；Case是一个实例，其内部维护着所有的状态(State)，记录着状态变化的历史，每一个状态包含：
@@ -144,7 +144,7 @@ Func是一个状态转换器，其有两个方法，一个是transfer()，用来
 
 第二层为PVM，也就是流程虚拟机，通过这个虚拟机可以进行流程定义、流程执行、与中断唤醒等操作，如下图所示
 
-![流程图片](http://assets.processon.com/chart_image/6194a0f2e0b34d73f7014fda.png)
+![流程图片](http://assets.processon.com/chart_image/6194a0f2e0b34d73f7014fda.png?)
 
 流程定义(Definition)继承了Funcs，从而有了管理Func的能力，流程中的节点(Node)继承了Func，从而有了消费与产出State的基本能力；由Transition来表示两个节点之间的流转，指定了来源节点与目标节点；流程实例(Instance)，使用了流程定义，从而可以据此来发起一个流程，同时，也使用了Case，进行流程实例的流转；对于节点来说，具象化了工作流领域内的常用的一些节点及其对状态的处理逻辑，包括：
 
@@ -163,7 +163,7 @@ Func是一个状态转换器，其有两个方法，一个是transfer()，用来
 
 第三个是在流程执行层面，整个流程是个PVM，每个审批节点内部也有个PVM，这么做的目的是因为审批业务的复杂性，同时也是一种现有能力的复用，由于PVM的足够轻量，使得这种模式成为了可能，如下图所示：
 
-![流程图片](http://assets.processon.com/chart_image/6194bef8e0b34d73f702299d.png)
+![流程图片](http://assets.processon.com/chart_image/6194bef8e0b34d73f702299d.png?)
 
 第四个是在流转层面，每一次流转的前后变化都存储在一个上下文中，通过对比前后变化，就能够得到一些信息，包括：
 
