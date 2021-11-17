@@ -20,7 +20,7 @@
 
 以activti为例，一个典型的技术架构如下图所示：
 
-![流程图片](http://assets.processon.com/chart_image/6194af85e0b34d73f701b5cc.png)
+![流程图片](http://assets.processon.com/chart_image/6194af85e0b34d73f701b5cc.png?)
 
 实践中，使用BPMN2.0协议作为审批流流程定义的载体，使用activiti工作流引擎解析并执行这个流程，引擎通过回调的方式来执行自定义的审批业务，审批业务通过API的方式来调用引擎，如此循环，直到结束。需要注意的是，Client可以调用其中的任何一层
 
