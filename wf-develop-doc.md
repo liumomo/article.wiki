@@ -397,7 +397,7 @@ public class Case<T> {
 
 ### 1.3 示例
 
-怎么使用上诉代码
+怎么使用上诉代码，工程上传git，用于后续跑UT
 
 #### 1.3.1 HelloWord
 
