@@ -200,9 +200,105 @@ public abstract class Func<T> {
 
 ##### 1.2.3.1 消息VO
 
+```java
+
+public class Msg<T> {
+    public String name;
+    public T param;
+
+    public Msg() {
+    }
+
+    public Msg(String name, T param) {
+        this.name = name;
+        this.param = param;
+    }
+}
+
+```
+
 ##### 1.2.3.2 转换描述符
 
+```java
+
+/**
+ * 因为一个转换可能被多次调起，所以需要对此进行区分，使用本结构体来描述一次调起
+ */
+public class FuncDescriptor {
+
+    //转换标识
+    public String funcID;
+
+    //其他附加信息
+    private Map<String, Object> options = new HashMap<>();
+
+
+    public FuncDescriptor(String funcID) {
+        this.funcID = funcID;
+    }
+
+    public Map<String, Object> getOptions() {
+        return options;
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (o == null || getClass() != o.getClass()) return false;
+        FuncDescriptor that = (FuncDescriptor) o;
+        return Objects.equals(funcID, that.funcID) &&
+                Objects.equals(options, that.options);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(funcID, options);
+    }
+
+}
+
+```
+
 ##### 1.2.3.3 转换集合
+
+```java
+
+/**
+ * 转换集合，用于维护所有的转换
+ * @param <T> T表示State负载的类型
+ */
+public class Funcs<T> {
+    public String id;
+
+    public Map<String, Func<T>> id2Func = new HashMap<>();
+
+    public Funcs(String id) {
+        this.id = id;
+    }
+
+    public Funcs() {
+    }
+
+
+    //不能重复添加已经存在的Func
+    public void addNode(Func<T> func) {
+
+        if (id2Func.get(func.id) != null)
+            throw new RuntimeException("Can't add an exist Func!");
+
+        id2Func.put(func.id, func);
+    }
+
+    public void removeNode(String funcID) {
+        id2Func.remove(funcID);
+    }
+
+    public Func<T> node(String id) {
+        return id2Func.get(id);
+    }
+}
+
+```
 
 
 #### 1.2.4 主类
