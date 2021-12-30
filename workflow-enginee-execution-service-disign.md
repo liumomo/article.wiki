@@ -38,7 +38,29 @@
 
 这样，节点派生自Func。
 
+
 另外，节点一定有一些自己的配置信息，这些信息可以存储在一个Map结构的成员变量里面。
+
+暂时(代码随着设计的深入，会不断的进化，不是最终版本)用代码示意如下：
+
+```java
+
+public abstract class Node extends Func<Object> {
+
+    //出边集合
+    public Set<Transition> outGoings = new LinkedHashSet<>();
+
+    //入边集合
+    public Set<Transition> inComings = new LinkedHashSet<>();
+
+    //options with this function
+    protected Map<String, Object> options = new HashMap<>();
+
+}
+
+```
+
+
 
 
 
