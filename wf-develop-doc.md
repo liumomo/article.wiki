@@ -397,13 +397,135 @@ public class Case<T> {
 
 ### 1.3 示例
 
-怎么使用上诉代码，工程上传git，用于后续跑UT
+接下来用几个示例来说明如何使用上述代码，看完之后，印象会更深刻。
+
+注：为了方便演示和举例，示例代码有些冗余，实际生产环境还需进一步的封装和扩展。
 
 #### 1.3.1 HelloWord
 
-#### 1.3.2 change State in Func
+```java
 
-#### 1.3.3 resume from ing
+@Test
+    public void testHello() {
+        Func<String> outHelloFunc = new Func<String>("outHelloFunc") {
+            @Override
+            public void eventHandle(FuncDescriptor funcDescriptor, State<String> nextState) {
+            }
+
+            @Override
+            public void transfer(FuncDescriptor funcDescriptor, State<String> nextState) {
+                nextState.payload="hello world!";
+            }
+        };
+
+
+        Funcs<String> funcs = new Funcs<>();
+        funcs.addNode(outHelloFunc);
+
+        State<String> state=new State<>();
+        state.tobeStarted.add(new FuncDescriptor("outHelloFunc"));
+
+
+        Case<String> aCasecase = new Case<>();
+        aCasecase.funcs=funcs;
+        aCasecase.start(state);
+
+        assertEquals("hello world!",state.payload);
+
+    }
+
+```
+
+#### 1.3.2 动态指定下一个要调度的转换
+
+```java
+
+@Test
+    public void testHelloForTwo() {
+        Func<String> outHelloFunc = new Func<String>("outHelloFunc") {
+            @Override
+            public void eventHandle(FuncDescriptor funcDescriptor, State<String> nextState) {
+            }
+
+            @Override
+            public void transfer(FuncDescriptor funcDescriptor, State<String> nextState) {
+                nextState.payload="hello";
+                //生成下一个节点
+                nextState.tobeStarted.add(new FuncDescriptor("outWorldFunc"));
+            }
+        };
+
+        Func<String> outWorldFunc = new Func<String>("outWorldFunc") {
+            @Override
+            public void eventHandle(FuncDescriptor funcDescriptor, State<String> nextState) {
+            }
+
+            @Override
+            public void transfer(FuncDescriptor funcDescriptor, State<String> nextState) {
+                nextState.payload+=" world!";
+            }
+        };
+
+
+        Funcs<String> funcs = new Funcs<>();
+        funcs.addNode(outHelloFunc);
+        funcs.addNode(outWorldFunc);
+
+        State<String> state=new State<>();
+        state.tobeStarted.add(new FuncDescriptor("outHelloFunc"));
+
+
+        Case<String> aCasecase = new Case<>();
+        aCasecase.funcs=funcs;
+        aCasecase.start(state);
+
+        assertEquals("hello world!",state.payload);
+
+    }
+
+```
+
+#### 1.3.3 长转换的睡眠及唤醒
+
+```java
+
+ @Test
+    public void testHelloFromIng() {
+        Func<String> outHelloFunc = new Func<String>("outHelloFunc") {
+            @Override
+            public void eventHandle(FuncDescriptor funcDescriptor, State<String> nextState) {
+                //消息来了,唤醒自己
+                assertEquals("msgName",nextState.toIngMsg.name);
+                nextState.payload="hello world!";
+            }
+
+            @Override
+            public void transfer(FuncDescriptor funcDescriptor, State<String> nextState) {
+                //睡眠
+                nextState.ing.add(funcDescriptor);
+            }
+        };
+
+
+        Funcs<String> funcs = new Funcs<>();
+        funcs.addNode(outHelloFunc);
+
+        State<String> state=new State<>();
+        state.tobeStarted.add(new FuncDescriptor("outHelloFunc"));
+
+
+        Case<String> aCasecase = new Case<>();
+        aCasecase.funcs=funcs;
+        aCasecase.start(state);
+        assertNull(state.payload);
+
+        aCasecase.transfer(theState -> theState.toIngMsg=new Msg<>("msgName",new Object()));
+        aCasecase.resume();
+        assertEquals("hello world!",state.payload);
+
+    }
+
+```
 
 
 
