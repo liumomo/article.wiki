@@ -140,7 +140,7 @@ Funcs中有个属性：Map<String, Func<T>> id2Func ，可以存储Func，而Nod
 
 为什么这么设计呢？我们接下来逐个分析。
 
-#### 1.1.2.1 流程节点
+#### 1.1.2.1 并行节点(Fork)
 
 ddddd
 
