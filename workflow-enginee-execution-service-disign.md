@@ -43,14 +43,23 @@
 暂时(代码随着设计的深入，会不断的进化，不是最终版本)用代码示意如下：
 
 ```java
+
 public abstract class Node extends Func<Object> {
+
     //出边集合
     public Set<Transition> outGoings = new LinkedHashSet<>();
+
     //入边集合
     public Set<Transition> inComings = new LinkedHashSet<>();
+
     //存储节点配置信息
     protected Map<String, Object> options = new HashMap<>();
+
+    public Node(String id) {
+        super(id);
+    }
 }
+
 ```
 
 边用Transition表示，那么它是怎么表示的呢？
@@ -128,9 +137,105 @@ Funcs中有个属性：Map<String, Func<T>> id2Func ，可以存储Func，而Nod
 
 为什么这么设计呢？我们接下来逐个分析。
 
-#### 1.1.2.1 并行节点(Fork)
+#### 1.1.2.1 并行节点(Fork)和同步节点(Join)
 
-ddddd
+Fork和Join一定要成对的出现，即：一个Join的存在一定是为了同步某个Fork的。鉴于二者的特殊关系，我们在这一节，一并进行说明。
+
+并行节点(Fork)和同步节点(Join)可以说是工作流中最难设计的节点之一，为了让大家能够轻松的理解设计思想和设计意图，我们一步一步的对设计进行演化，最终达到一个可用的版本，
+虽然这样做有些啰嗦，也有浪费篇幅的嫌疑，但是效果不错，总体而言，利大于弊。
+
+我们知道，流程运行到Fork节点后，一条执行流变为多条执行流，这里我们假设所有的出边都可并行流出，也就是说，一条执行流变为N条执行流，N等于Fork的出边条数。
+
+那么如何变为多条执行流呢？根据ISM理论和模型，我们只要把下一次需要调度的多个节点放入到State的tobeStarted集合中即可，这样，当下次调度发生的时候，tobeStarted集合中的节点就会依次的被调用，从而达到多条流都被执行的目的。
+
+
+Fork代码示意如下：
+
+```java
+
+public class Fork extends Node {
+
+    public Fork(String id) {
+        super(id);
+    }
+
+    @Override
+    public void eventHandle(FuncDescriptor funcDescriptor, State<Object> nextState) {
+
+    }
+
+    @Override
+    public void transfer(FuncDescriptor funcDescriptor, State<Object> nextState) {
+        outGoings.forEach(transition -> {
+            nextState.tobeStarted.add(new FuncDescriptor(transition.to));
+        });
+    }
+
+}
+
+
+```
+
+
+流程运行到Join节点后，需要同步多条执行流，即：如果多条执行流都到达了，那么流程接着往下走，否则，等待，直到它们都到达。
+
+清楚了这个语义之后，设计时，需要Join知道对应Fork的出边条数，然后，每次被调度时，都要检查是否它们都到达了，这里使用了一个简单的计数逻辑。
+
+
+Join代码示意如下：
+
+```java
+
+public class Join extends Node {
+
+    public Join(String id, int count) {
+        super(id);
+        //记录对应Fork的出边条数
+        options.put("ForkOutGoingsCount", count);
+    }
+
+    @Override
+    public void eventHandle(FuncDescriptor funcDescriptor, State<Object> nextState) {
+
+    }
+
+    @Override
+    public void transfer(FuncDescriptor funcDescriptor, State<Object> nextState) {
+        //每次减一
+        Integer count = (Integer) options.get("ForkOutGoingsCount");
+        count--;
+
+        //减到零，意味着同步完成，流程接着往下走
+        if (count == 0)
+            nextState.tobeStarted.add(new FuncDescriptor(outGoings.iterator().next().to));
+        else
+            options.put("ForkOutGoingsCount", count);
+    }
+
+}
+
+```
+
+
+到此，有些同学可能会有疑问，那就是，这样做是伪并行的，因为ISM的调度是单线程的，节点的执行逻辑也在调度线程之内，因此，实际上还是单条执行流的。
+实际上，这里有个概念上的小误解，即：多条执行流不等于多线程，它们两个不是一个概念，多线程更多的是计算机上的一个术语，强调的是同一时刻有多个逻辑被同时处理，注重于微观，
+而多条执行流更多的是业务上的一个术语，强调的的是有多个事在做，注重于中观、宏观，比如：一个线程在下载，一个线程在听歌，可以说是多线程的，一个学生既要学习数学也要学习英语，可以说是多条执行流。总体来说，多条执行流对于时限上的要求没有多线程那么高。
+
+那么，Fork-Join模型可不可以用于处理那种多线程的场景呢？答案是可以的，我们只要覆写ISM的调度逻辑，把这种Fork产生出来的任务，以线程池的方式运行并调起即可，这里就不在详细展开了。
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
