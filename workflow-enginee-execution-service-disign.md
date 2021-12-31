@@ -528,6 +528,114 @@ public class ForkTokenManager {
 
 ```
 
+经过上述代码铺垫，最终的Fork节点的代码来了，示意如下：
+
+```java
+
+public class Fork extends Node {
+
+
+    //条件表达式求值接口
+    private IExprEval exprEval;
+
+    public Fork(String id, IExprEval exprEval) {
+        super(id);
+        this.exprEval = exprEval;
+    }
+
+    @Override
+    public void eventHandle(FuncDescriptor funcDescriptor, State<Data> nextState) {
+
+    }
+
+    @Override
+    public void transfer(FuncDescriptor funcDescriptor, State<Data> nextState) {
+        ForkTokenManager forkTokenManager = ForkTokenManager.instance(nextState);
+
+        //得到所有边上表达式为true的出边
+        List<Transition> trueOutGoingTransitions = outGoings.stream()
+                .filter(transition -> exprEval.eval(transition.condition))
+                .collect(Collectors.toList());
+
+        //没有合适的出边，则报错
+        if (trueOutGoingTransitions.size() == 0)
+            throw new RuntimeException("all outGoings are false!!");
+
+
+        //得到本节点上所有的token
+        Set<ForkToken> nodeTokens = forkTokenManager.nodeTokens(id);
+
+        trueOutGoingTransitions
+                .forEach(transition -> {
+                    //把出边对应的终止节点加入到调度
+                    nextState.tobeStarted.add(new FuncDescriptor(transition.to));
+                    //传递本fork产生的token
+                    forkTokenManager.addToken(transition.to, id, transition.from + "_" + transition.to);
+                    //传递非本fork产生的token
+                    forkTokenManager.nodeTokens(transition.to).addAll(nodeTokens);
+                });
+
+        //清空本节点持有的token
+        forkTokenManager.nodeTokens(id).clear();
+    }
+
+}
+
+```
+
+请大家仔细阅读上述代码，加深对设计的理解。
+
+与其配套的Join节点的代码如下：
+
+```java
+
+public class Join extends Node {
+
+    public static final String KEY_FORK_ID="KEY_FORK_ID";
+
+    public Join(String id, Map<String, Object> options) {
+        super(id);
+        this.options.putAll(options);
+    }
+
+    @Override
+    public void eventHandle(FuncDescriptor funcDescriptor, State<Data> nextState) {
+
+    }
+
+    @Override
+    public void transfer(FuncDescriptor funcDescriptor, State<Data> nextState) {
+        Transition next = next(nextState);
+        if (next != null)
+            nextState.tobeStarted.add(new FuncDescriptor(next.to));
+    }
+
+
+    protected Transition next(State<Data> returnState) {
+        ForkTokenManager forkTokenManager = ForkTokenManager.instance(returnState);
+
+        String forkID = (String) options.get(KEY_FORK_ID);
+
+        //所有的token都持有
+        if (!forkTokenManager.allInOneNode(forkID, id)) return null;
+
+        //清空对应的fork的所有token
+        //清空后，本节点就不在持有对应的fork的任何token
+        forkTokenManager.removeToken(forkID);
+
+        Transition next = outGoings.iterator().next();
+
+        //传递到下游
+        forkTokenManager.pass2Node(id, next.to);
+
+        return next;
+    }
+}
+
+```
+
+需要注意的是，当生成Join对象时，需要把其对应的Fork的一些信息通过options的形式传递进去，否则无法使用！！！
+
 
 
 
