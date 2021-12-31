@@ -306,6 +306,231 @@ Fork_A产生了三个它自己的token，a1、a2、a3，然后流程接着往下
 
 然后，按照正常逻辑，继续往下流转，对于Fork_A-Join_A来讲，Fork_B-Join_B这个嵌套好像没有发生过。
 
+首先，恭喜您，能看到这里已经很不容易了，接下来，介绍如何用代码来实现这个设计。
+
+在代码中，我们需要设计State中的payload具体类型，同时也需要在payload中存储token，示意代码如下：
+
+
+```java
+
+public class Data extends HashMap<String, Object> implements Map<String, Object> {
+
+    private static final String MAP_KEY_FORKTOKENTS_MAP = "____MAP_KEY_FORKTOKENTS_MAP____";
+
+    public Data() {
+    }
+
+    public Map<String, Set<ForkToken>> getForkTokensMap() {
+        return (Map<String, Set<ForkToken>>) super.computeIfAbsent(MAP_KEY_FORKTOKENTS_MAP, k -> new HashMap<String, HashSet<ForkToken>>());
+    }
+}
+
+
+```
+
+节点、边、流程定义等类，也需要进行相应的修改，如下：
+
+```java
+
+public class Definition extends Funcs<Data> {
+    public Set<Transition> transtions = new LinkedHashSet<>();
+}
+
+public abstract class Node extends Func<Data> {
+
+    //出边集合
+    public Set<Transition> outGoings = new LinkedHashSet<>();
+
+    //入边集合
+    public Set<Transition> inComings = new LinkedHashSet<>();
+
+    //存储节点配置信息
+    protected Map<String, Object> options = new HashMap<>();
+
+    public Node(String id) {
+        super(id);
+    }
+}
+
+public class Transition {
+    public String from;
+    public String to;
+
+    public String condition;
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (o == null || getClass() != o.getClass()) return false;
+        Transition that = (Transition) o;
+        return Objects.equals(from, that.from) &&
+                Objects.equals(to, that.to);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(from, to);
+    }
+}
+
+
+```
+
+
+token需要用一个类型来表示，同时，需要防重，如下：
+
+```java
+
+public class ForkToken {
+    public String id;
+    //对应的fork
+    public String forkID;
+    //对应的fork一共产生了多少个token
+    public int total;
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (o == null || getClass() != o.getClass()) return false;
+        ForkToken forkToken = (ForkToken) o;
+        return total == forkToken.total &&
+                Objects.equals(id, forkToken.id) &&
+                Objects.equals(forkID, forkToken.forkID);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(id, forkID, total);
+    }
+}
+
+```
+
+
+我们用ForkTokenManager来管理token，代码量比较多，请大家仔细阅读，如下：
+
+```java
+
+public class ForkTokenManager {
+
+    public Map<String, Set<ForkToken>> nodeID2Tokens = new HashMap<>();
+
+
+    public static synchronized ForkTokenManager instance(State<Data> lasted) {
+        ForkTokenManager forkTokenManager = new ForkTokenManager();
+        if (lasted != null) {
+            Data data = lasted.payload;
+            forkTokenManager.nodeID2Tokens = data.getForkTokensMap();
+        }
+
+        return forkTokenManager;
+    }
+
+    /**
+     *
+     * @param fromNodeID
+     * @param toNodeID
+     * 把fromNodeID节点持有的所有token，移动到toNodeID节点
+     */
+    public void pass2Node(String fromNodeID, String toNodeID) {
+        Set<ForkToken> forkTokensFrom = nodeTokens(fromNodeID);
+        Set<ForkToken> forkTokensTo = nodeTokens(toNodeID);
+        forkTokensTo.addAll(forkTokensFrom);
+        forkTokensFrom.clear();
+    }
+
+    /**
+     *
+     * @param forkID
+     * @param nodeID
+     * @return 是否nodeID节点持有所有forkID产生的token
+     */
+    public boolean allInOneNode(String forkID, String nodeID) {
+        Set<ForkToken> nodeAllForkTokenList = nodeTokensOfFork(nodeID, forkID);
+        Set<ForkToken> forkTokens = tokensOfFork(forkID);
+        return nodeAllForkTokenList.size() == forkTokens.size();
+    }
+
+    private void removeToken(Set<ForkToken> tokens) {
+        nodeID2Tokens.values().forEach(x -> x.removeAll(tokens));
+    }
+
+    /**
+     * @param forkID
+     * 清空某个forkID产生的所有token
+     */
+    public void removeToken(String forkID) {
+        Set<ForkToken> forkTokenList = tokensOfFork(forkID);
+        removeToken(forkTokenList);
+    }
+
+    //add a fork token to a holder fo nodeID
+
+    /**
+     * 添加一个token到nodeID，使得nodeID新持有一个tokenID
+     * @param nodeID
+     * @param forkID
+     * @param tokenID
+     * @return
+     */
+    public boolean addToken(String nodeID, String forkID, String tokenID) {
+        Set<ForkToken> forkTokenList = tokensOfFork(forkID);
+
+        //不能重复添加
+        if (forkTokenList.stream().anyMatch(forkToken -> forkToken.id.equals(tokenID))) return false;
+
+        forkTokenList.forEach(forkToken -> {
+            assert forkToken.total == forkTokenList.size();
+            forkToken.total++;
+        });
+
+        ForkToken forkToken = new ForkToken();
+        forkToken.total = forkTokenList.size() == 0 ? 1 : forkTokenList.iterator().next().total;
+        forkToken.forkID = forkID;
+        forkToken.id = tokenID;
+
+        nodeTokens(nodeID).add(forkToken);
+        return true;
+    }
+
+
+    /**
+     *
+     * @param forkID
+     * @return forkID产生的所有token集合
+     */
+    public Set<ForkToken> tokensOfFork(String forkID) {
+        return this.nodeID2Tokens.values().stream().flatMap(Collection::stream)
+                .filter(forkToken -> forkToken.forkID.equals(forkID))
+                .collect(Collectors.toSet());
+    }
+
+    /**
+     *
+     * @param nodeID 节点标识
+     * @return 该节点持有的所有token
+     */
+    public Set<ForkToken> nodeTokens(String nodeID) {
+        return this.nodeID2Tokens.computeIfAbsent(nodeID, x -> new HashSet<>());
+    }
+
+
+    /**
+     * @param nodeID
+     * @param forkID
+     * @return nodeID上持有的某个forkID的token集合
+     */
+    public Set<ForkToken> nodeTokensOfFork(String nodeID, String forkID) {
+        return nodeTokens(nodeID).stream().filter(x -> x.forkID.equals(forkID)).collect(Collectors.toSet());
+    }
+
+}
+
+```
+
+
+
+
 
 
 
