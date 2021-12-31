@@ -229,32 +229,82 @@ public class Join extends Node {
 
 ![图](http://assets.processon.com/chart_image/61ce77745653bb069feb983d.png)
 
-Fork有两条出边，E1、E2，这两条边上都是由条件表达式的，如果此时a=100,那么Fork会产生两条并行执行流，即：顺着E1、E2往下走；
-如果此时a=2,那么Fork不会产生并行执行流，而还是按照原来的那条主执行流执行，即：顺着E1往下走；
+Fork有两条出边，E1、E2，这两条边上都是由条件表达式的，如果此时a=100,那么Fork会产生两条并行执行流，即：顺着E1、E2往下走，A、B被调起；
+如果此时a=2,那么Fork不会产生并行执行流，而还是按照原来的那条主执行流执行，即：顺着E1往下走，A被调起；
 如果此时a=0,那么Fork不会产生并行执行流，而是终止运行，因为两条出边上的条件都为False。
 
 这就要求我们能够动态的在运行期得知并行执行流数目，而不是在流程定义时得知。
 
-
-
 例二、有些执行流会在中途被取消
 
+参加上图，如果a=100,那么接下A、B会被调起，由于某些原因，B被取消了，那么意味着B不会流转到Join，
+在这种情况下，Join就会一直等下去，流程永远不会往下走。
 
-ForkToken的介绍
+这就又要求我们能够动态感知并行执行流数目的变化，从而进行更进一步的处理。
+
+例三、动态增减出边
+
+Fork由上图的两条出边E1、E2，在运行期增加了一条出边E3，如下图所示：
+
+![图](http://assets.processon.com/chart_image/61ceae3e7d9c083657b0d738.png)
+
+如果不加处理的化，那么Join将被击穿，即：Join之后的节点会被调用不止一次。
+
+这就又要求我们能够动态修改并行执行流数，进行更进一步的处理。
+
+为了能够解决上面这些问题，我们引入了ForkToken的概念。
+
+一个Fork会产生很多个Token，这些Token会顺着流程在节点之间进行流转，当流转到Join节点时，如果对应的Fork的所有Token都已经拿到，意味着同步结束，流程可以接着往下走了，否则，同步等待，举例如下图所示：
+
+![图](http://assets.processon.com/chart_image/61ceb0ed07912973efb04154.png)
+
+当流程流转到Fork时，Fork会根据当时的条件(a=9)，产生两个token，t1、t2，即：流程接下来流转到节点A、B。
+此时，A节点持有t1，B节点持有t2,如下图所示：
+
+![图](http://assets.processon.com/chart_image/61ceb158f346fb0692ae057d.png)
+
+接下来，A执行，A执行完毕后，流转到Join进行执行，此时Join持有t1，Join发现其并没有完全持有所有的token，故在这里等待，如下图所示：
+
+![图](http://assets.processon.com/chart_image/61ceb19be401fd7a538edda3.png)
 
 
-假如，
+接下来，B执行，B执行完毕后，流转到Join进行执行，此时Join持有t1、t2，如下图所示：
+
+![图](http://assets.processon.com/chart_image/61ceb1b9e401fd7a538ede43.png)
+
+然后，Join发现其完全持有所有的token，故接着往下走，调起C，同时清空所有其对应的Fork的所有token，如下图所示：
+
+![图](http://assets.processon.com/chart_image/61ceb1fa1e08530666643d61.png)
+
+至此，一个基本的ForkToken的概念就描述完毕了。细心的同学可能注意到一句话：“清空所有其对应的Fork的所有token”，为什么要这么做呢？这里是为了应对Fork-Join嵌套的情况，举个复杂的例子进行说明，如下图所示：
+
+![图](http://assets.processon.com/chart_image/61ceb5f60e3e7441570b2bc1.png)
+
+Fork_A产生了三个它自己的token，a1、a2、a3，然后流程接着往下走，把它们分别传递给了接下来的三个节点，如下图所示：
+
+![图](http://assets.processon.com/chart_image/61ceb7f5e0b34d1be77f07e2.png)
+
+
+接下来，Fork_B被调起，它产生了两个它自己的token，b1、b2，此时，Fork_B节点持有三个token，如下图所示：
+
+![图](http://assets.processon.com/chart_image/61ceb89707912973efb0629e.png)
+
+
+接下来，Fork_B把**非自己产生的token同时传递给了A、B**，把**自己产生的token分别传递给了A、B**，如下图所示：
+
+![图](http://assets.processon.com/chart_image/61ceb9727d9c083657b107b0.png)
 
 
 
+接下来，某个时间点，Join_B会持有的token如下图所示：
 
+![图](http://assets.processon.com/chart_image/61cebaaa1efad4259cef9e94.png)
 
+此时，Join_B除了持有对应的Fork_B产生的所有token外，还持有Fork_A的一个token ，按照上面的逻辑，Join_B会清空所有Fork_B产生的token，即：b1、b2。同时把其他token接着往下传递，如下图所示：
 
+![图](http://assets.processon.com/chart_image/61cebc84e401fd7a538f0a0d.png)
 
-
-
-
-
+然后，按照正常逻辑，继续往下流转，对于Fork_A-Join_A来讲，Fork_B-Join_B这个嵌套好像没有发生过。
 
 
 
