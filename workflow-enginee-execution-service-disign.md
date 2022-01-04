@@ -3,7 +3,7 @@
 工作流引擎执行服务是工作流引擎的核心，可以说，在某些场景下，工作流引擎就是工作流引擎执行服务，这一部分的好坏对一个工作流引擎是至关重要的。
 这一章介绍如何设计一个实用的工作流引擎执行服务，并给出主要实现。
 
-## 1.1 设计
+## 1.1 设计与主要实现
 
 工作流引擎执行服务一般分为两大部分，一个是流程定义，一个是流程执行，及其由它们引出的其他配套机制。
 接下来，分别进行介绍。
@@ -128,7 +128,8 @@ Funcs中有个属性：Map<String, Func<T>> id2Func ，可以存储Func，而Nod
 * 选择节点(XOR)，N选一，多条出边选择一条继续往下流转
 * 发送消息节点(Tx)，发送消息给监听消息节点，然后继续往下走
 * 监听消息节点(Rx)，流程到此会等待，直到指定的消息出现，才会继续往下走
-* 活动节点(Activity)，通常意义上的一个节点，一个出边，一个入边
+* 活动节点(Activity)，通常意义上的一个业务节点，有着自己的业务处理逻辑
+
 
 它们的关系为：
 
@@ -637,27 +638,127 @@ public class Join extends Node {
 需要注意的是，当生成Join对象时，需要把其对应的Fork的一些信息通过options的形式传递进去，否则无法使用！！！
 
 
+#### 1.1.2.2 活动节点(Activity)
+
+作为通常意义上的业务逻辑处理节点，Activity的设计要能够考虑到未来不可知的各种业务处理逻辑，因此，需要定义清楚Activity的职责，它的职责，也就是处理逻辑，简单的表示，如下图所示：
+
+![图](http://assets.processon.com/chart_image/61d3a841637689065d11dca1.png)
+
+首先，要进行业务逻辑的处理，业务逻辑的处理时间有长有短，对于短时长的逻辑，如果处理完毕，那么流程接着往下走，也就是调起下一个节点；对于长时长的逻辑，我们不能在这里一直等待，因为这样会拖慢整体流程的执行速度，而是要把它加入到进行中节点集合，这样，在未来某个时候，它执行完毕的时候，能够让流程继续往下执行。
+
+在设计上，处理业务这个方法要做成抽象的，这样才能适配各种不同的业务处理逻辑，由于一个节点有很多个出边，到底从哪里出呢？因此，需要这个方法的返回值是边，这样，如果没有返回值，意味着流程没有处理完毕，有返回值，意味着流程处理完毕了，需要这个出边。
+
+同时，考虑到未来某个时刻，长时长逻辑处理完毕，需要流程接着往下走，我们要加入相应的方法。
+
+别忘记，执行完毕，调起下一个节点的时候，需要传递forkToken。
+
+代码如下：
+
+```java
+
+public abstract class Activity extends Node {
+
+    public Activity(String id) {
+        super(id);
+    }
+
+    @Override
+    public void eventHandle(FuncDescriptor funcDescriptor, State<Data> nextState) {
+
+    }
+
+    @Override
+    public void transfer(FuncDescriptor funcDescriptor, State<Data> nextState) {
+        //处理业务
+        Transition next = process(funcDescriptor, nextState, true);
+
+        //处理完毕
+        if (next != null) {
+            next(nextState, next);
+        } else {
+            //未处理完毕，加入到进行中集合
+            if (nextState.tobeStarted.contains(funcDescriptor))
+                nextState.ing.add(funcDescriptor);
+        }
+    }
+
+
+    //准备调起下一个节点
+    protected void next(State<Data> nextState, Transition next) {
+        ForkTokenManager forkTokenManager = ForkTokenManager.instance(nextState);
+        //传递token
+        forkTokenManager.pass2Node(id, next.to);
+
+        nextState.tobeStarted.add(new FuncDescriptor(next.to));
+    }
+
+    /**
+     *
+     * @param funcDescriptor 描述
+     * @param nextState 最新的状态
+     * @param onEnter true : 第一次被调度，也就是处理业务 ，false : 第一次调度没有处理完，经过长时间的处理，处理完毕后
+     * @return 出边 ：null表示处理中，非null表示出边是哪个
+     */
+    protected abstract Transition process(FuncDescriptor funcDescriptor, State<Data> nextState, boolean onEnter);
+
+
+    /**
+     * 长时长逻辑处理完毕，需要调此方法，让流程继续往下走
+     * @param funcDescriptor
+     * @param nextState
+     */
+    public void onSubmit(FuncDescriptor funcDescriptor, State<Data> nextState) {
+
+        Transition next = process(funcDescriptor, nextState, false);
+        if (next != null) {
+            next(nextState, next);
+            nextState.ing.remove(funcDescriptor);
+        }
+    }
+
+}
+
+```
 
 
 
 
 
-#### 1.1.3 流程执行
+
+#### 1.1.2.3 开始节点(Start)
+
+#### 1.1.2.4 结束节点(End)
+
+#### 1.1.2.5 子流程节点(Sub)
+
+#### 1.1.2.6 选择节点(XOR)
+
+
+#### 1.1.2.7 发送消息节点(Tx)
 
 
 
-### 1.2 主要实现
-
-有了上面的设计，我们来看看主要的实现，在代码中，如何落地上述设计。
-
-**注：这里只是示例性代码，十分不建议直接用于生产环境。**
-
-
-#### 1.2.1 状态
+#### 1.1.2.8 监听消息节点(Rx)
 
 
 
-### 1.3 示例
+
+
+
+
+
+到此为止，流程定义及其节点已经介绍完了，这里只是一些基本的节点，大多数情况下，我们不会直接使用，而是根据这些定义、节点，派生出符合各种业务场景的实现类。
+
+同时，我们发现，在流程定义及节点定义的设计中，考虑了很多流程执的一些情况，这说明，流程定义是需要考虑流程执行的，接下来的章节，我们着重设计一下流程执行。
+
+
+### 1.1.3 流程执行
+
+
+
+
+
+### 1.2 示例
 
 接下来用几个示例来说明如何使用上述代码，看完之后，印象会更深刻。
 
@@ -665,30 +766,4 @@ public class Join extends Node {
 
 #### 1.3.1 HelloWord
 
-```java
-@Test
-    public void testHello() {
-        Func<String> outHelloFunc = new Func<String>("outHelloFunc") {
-            @Override
-            public void eventHandle(FuncDescriptor funcDescriptor, State<String> nextState) {
-            }
-            @Override
-            public void transfer(FuncDescriptor funcDescriptor, State<String> nextState) {
-                nextState.payload="hello world!";
-            }
-        };
-        Funcs<String> funcs = new Funcs<>();
-        funcs.addNode(outHelloFunc);
-        State<String> state=new State<>();
-        state.tobeStarted.add(new FuncDescriptor("outHelloFunc"));
-        Case<String> aCasecase = new Case<>();
-        aCasecase.funcs=funcs;
-        aCasecase.start(state);
-        assertEquals("hello world!",state.payload);
-    }
-```
 
-这一章介绍如何设计一个实用的工作流引擎执行服务，并给出主要
-
-
-总结一下，这一章开始主要介绍了ISM的设计，采用了迭代的思想，逐步的把设计演化到了最终的版本，接下来，用代码实现了该设计的主要内容，最后，用了三个测试用例演示了如何使用代码。我相信，经过以上三步，同学们已经能够理解了ISM的原理，并且可以在生产环境中进行灵活的运用了。
