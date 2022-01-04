@@ -727,7 +727,66 @@ public abstract class Activity extends Node {
 
 #### 1.1.2.3 开始节点(Start)
 
+Start相对来说比较简单，它存在的意义在于标识一个流程的起点，即：流程从哪里开始运行。
+其本身并没有什么其他业务相关的逻辑需要处理，需要注意的是，Start只有出边，没有入边，否则它就不是一个Start。
+
+换个角度来看，Start也是一个Activity，只是它没有业务逻辑需要处理罢了，因此，可继承至Activity。
+
+代码如下：
+
+```java
+
+public class Start extends Activity {
+
+    public Start(String id) {
+        super(id);
+    }
+
+    @Override
+    protected Transition process(FuncDescriptor funcDescriptor, State<Data> nextState, boolean onEnter){
+        return outGoings.iterator().next();
+    }
+}
+
+
+```
+
 #### 1.1.2.4 结束节点(End)
+
+相对于Start，流程中也要有End，流程流转到此意味着流程结束，停止流转。
+
+End只有入边，没有出边，否则它就不是一个End。
+
+同理，End也是一个Activity，只是它业务逻辑比较简单，需要清除所有在途节点和将要被调起节点。
+
+代码如下：
+
+```java
+
+public class End extends Activity {
+
+    public End(String id) {
+        super(id);
+    }
+
+    @Override
+    protected Transition process(FuncDescriptor funcDescriptor, State<Data> nextState, boolean onEnter) {
+        /*
+            nextState.setToNoneToDo(){
+                tobeStarted.clear();
+                ing.clear();
+            }
+         */
+        nextState.setToNoneToDo();
+        return null;
+    }
+}
+
+
+```
+
+在接下来介绍子流程节点(Sub)时，End节点还需要加入更多的逻辑，届时在继续修改End节点。
+
 
 #### 1.1.2.5 子流程节点(Sub)
 
