@@ -790,7 +790,54 @@ public class End extends Activity {
 
 #### 1.1.2.5 子流程节点(Sub)
 
+
+
+
+
+
 #### 1.1.2.6 选择节点(XOR)
+
+XOR是N选一的逻辑，即：多条出边选择一条继续往下流转。
+因其不是分裂为多条并发流往下走，故不能复用Fork的逻辑。
+
+它本身的语义比较简单，从多条出边中找到那条边上条件为TRUE的，然后接着走就可以了，如果找不到，或找的多了，那就报错即可。
+
+代码如下：
+
+```java
+
+public class XOR extends Activity {
+
+
+    //条件表达式求值接口
+    private IExprEval exprEval;
+
+    public XOR(String id, IExprEval exprEval) {
+        super(id);
+        this.exprEval = exprEval;
+    }
+
+    @Override
+    protected Transition process(FuncDescriptor funcDescriptor, State<Data> nextState, boolean onEnter) {
+
+        //找到所有可以出的边
+        List<Transition> trueOutGoingTransitions = outGoings.stream()
+                .filter(transition -> exprEval.eval(transition.condition))
+                .collect(Collectors.toList());
+
+        if (trueOutGoingTransitions.size() == 0)
+            throw new RuntimeException("at least one outgoing should exist!");
+
+        if (trueOutGoingTransitions.size() > 1)
+            throw new RuntimeException("more then one outgoing exist!");
+
+        return trueOutGoingTransitions.get(0);
+    }
+
+}
+
+```
+
 
 
 #### 1.1.2.7 发送消息节点(Tx)
@@ -798,6 +845,16 @@ public class End extends Activity {
 
 
 #### 1.1.2.8 监听消息节点(Rx)
+
+流程运转到监听节点(Rx)时候，Rx会等待，直到某个其感兴趣的消息出现。
+
+这里面的等待有两个语义，一个语义是说它只是监听未来，即：先监听，然后等待，直到发送消息节点发送了那个消息。
+另一个语义是说它监听历史，即：先查找消息历史，如果有那个消息，就认为已经监听到了，否则，在开启监听未来。
+对于前者，如果发送消息节点在前，监听在后，那么流程永远走不下去。
+对于后者，能够解决前者的问题，但又引出了新的问题：历史消息可能是旧消息，有可能同一消息被处理多次。
+所以，实际使用时，按照场景进行选择，或者自行派生Rx节点，自定义特殊监听消息逻辑。
+
+
 
 
 
