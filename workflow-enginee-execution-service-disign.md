@@ -138,6 +138,9 @@ Funcs中有个属性：Map<String, Func<T>> id2Func ，可以存储Func，而Nod
 
 为什么这么设计呢？我们接下来逐个分析。
 
+因子流程节点涉及到流程实例的概念，故本章暂不说明。
+
+
 #### 1.1.2.1 并行节点(Fork)和同步节点(Join)
 
 Fork和Join一定要成对的出现，即：一个Join的存在一定是为了同步某个Fork的。鉴于二者的特殊关系，我们在这一节，一并进行说明。
@@ -788,14 +791,9 @@ public class End extends Activity {
 在接下来介绍子流程节点(Sub)时，End节点还需要加入更多的逻辑，届时在继续修改End节点。
 
 
-#### 1.1.2.5 子流程节点(Sub)
 
 
-
-
-
-
-#### 1.1.2.6 选择节点(XOR)
+#### 1.1.2.5 选择节点(XOR)
 
 XOR是N选一的逻辑，即：多条出边选择一条继续往下流转。
 因其不是分裂为多条并发流往下走，故不能复用Fork的逻辑。
@@ -840,11 +838,10 @@ public class XOR extends Activity {
 
 
 
-#### 1.1.2.7 发送消息节点(Tx)
 
 
 
-#### 1.1.2.8 监听消息节点(Rx)
+#### 1.1.2.6 监听消息节点(Rx)
 
 流程运转到监听节点(Rx)时候，Rx会等待，直到某个其感兴趣的消息出现。
 
@@ -949,6 +946,44 @@ public class Rx extends Activity {
 ```
 
 
+#### 1.1.2.7 发送消息节点(Tx)
+
+有了Rx节点，为了逻辑更清晰，我们需要有对应的Tx节点，就是专门负责发送消息的节点，这样才能成为一个闭环。
+
+Tx的逻辑比较简单，就是简单的修改State的toIngMsg变量，需要注意的是，每次发送消息，要把消息存一份到历史中，这样才能使得Rx的MODEL_LISTEN_AND_FIND模式能够正常工作。
+
+代码如下：
+
+```java
+
+
+public class Tx extends Activity {
+
+
+    private final Msg<?> msg;
+
+    public Tx(String id, Msg<?> msg) {
+        super(id);
+        this.msg=msg;
+    }
+
+    @Override
+    protected Transition process(FuncDescriptor funcDescriptor, State<Data> nextState, boolean onEnter) {
+        nextState.toIngMsg = msg;
+
+        //放入历史
+        List<Msg<?>> msgHistory = nextState.payload.getMsgHistory();
+        msgHistory.add(nextState.toIngMsg);
+
+        return outGoings.iterator().next();
+    }
+
+}
+
+```
+
+
+
 
 
 
@@ -960,6 +995,183 @@ public class Rx extends Activity {
 
 
 ### 1.1.3 流程执行
+
+
+
+
+
+
+
+
+
+
+### 1.1.4 子流程
+
+
+子流程节点是另外一个工作流中最难设计的节点。
+
+当主流程运行到Sub(子流程)节点时，本节点会发起另外一个流程x，直到这个x执行完毕，主流程继续往下走。
+通常意义上讲，这里的x是主流程的一部分，即：与主流程共享状态、主流程取消则子流程一定取消、子流程不会脱离主流程而单独存在。
+当然，子流程的语义还有很多种，这里就不在一一展开。
+
+
+在流程运行到节点时，有时候，节点需要用到流程实例(Instance)的一些方法或属性，故，需要节点(Node)中持有对流程实例(Instance)的引用。修改后的Node代码如下：
+
+```java
+
+public abstract class Node extends Func<Data> {
+
+    //出边集合
+    public Set<Transition> outGoings = new LinkedHashSet<>();
+
+    //入边集合
+    public Set<Transition> inComings = new LinkedHashSet<>();
+
+    //存储节点配置信息
+    protected Map<String, Object> options = new HashMap<>();
+
+    public Instance instance;
+
+    public Node(String id) {
+        super(id);
+    }
+}
+
+```
+
+需要注意的是，子流程不是立刻就能执行完毕的，意味着，Sub节点也是要能够进入到进行中状态的，要对此情况进行处理。
+一个流程可能有许多个子流程，当Sub唤醒时，需要注意区分是那个子流程引起的唤醒。
+
+虽然主子流程共享状态数据，但是子流程毕竟还是一个流程，它也有它自己的一些运行时状态数据，这部分数据是不共享的。
+
+
+代码如下：
+
+```java
+
+public class Sub extends Activity {
+
+    //子流程流程定义
+    private Definition definition;
+
+    public static final String KEY_CHILDINSTANCE_ID = "KEY_CHILDINSTANCE_ID";
+
+    public Sub(String id, Definition definition) {
+        super(id);
+        this.definition = definition;
+    }
+
+    @Override
+    protected Transition process(FuncDescriptor funcDescriptor, State<Data> nextState, boolean onEnter) {
+        //第一次被调度
+        if (onEnter) {
+
+            //初始化一个新的子流程实例
+            Instance childInstance = initNewChildInstance(funcDescriptor);
+
+            //生成传递给子流程的业务数据
+            Data data = childInstanceInitalData(nextState.payload);
+
+            //启动子流程实例
+            childInstance.start(data);
+
+            /* 子流程运行中 ...... */
+
+            //子流程很快运行完毕
+            if (childInstance.isComplete()) {
+                //善后处理
+                doAfterChildFinished(funcDescriptor, nextState);
+                //接着往下走
+                return outGoings.iterator().next();
+            } else {
+                //子流程运行没有结束，处于休眠状态
+                return null;
+            }
+
+        }
+
+        //第二次被调起，从休眠中
+        else {
+            //善后处理
+            doAfterChildFinished(funcDescriptor, nextState);
+            //接着往下走
+            return outGoings.iterator().next();
+        }
+    }
+
+
+    public Data childInstanceInitalData(Data other) {
+        Data data = new Data();
+        data.putAll(other);
+
+        //只传递业务数据，状态控制数据不传
+        data.remove(Data.MAP_KEY_FORKTOKENTS_MAP);
+        data.remove(Data.MAP_KEY_MSG_HISTORY);
+
+        return data;
+    }
+
+    public void childData2Parent(Data child, Data parent) {
+
+        //只传递业务数据，状态控制数据不传
+        child.remove(Data.MAP_KEY_FORKTOKENTS_MAP);
+        child.remove(Data.MAP_KEY_MSG_HISTORY);
+
+        parent.putAll(child);
+    }
+
+    private Instance initNewChildInstance(FuncDescriptor funcDescriptor) {
+        try {
+
+
+            Instance childInstance = new Instance(UUID.randomUUID().toString(), definition);
+
+            //维护父子关系
+            childInstance.parent = instance;
+            instance.childRen.add(childInstance);
+
+            //存储本节点的那个子流程实例ID
+            funcDescriptor.getOptions().put(KEY_CHILDINSTANCE_ID, childInstance.getId());
+
+            return childInstance;
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+
+    }
+
+    private void doAfterChildFinished(FuncDescriptor funcDescriptor, State<Data> returnState) {
+        //恢复子流程实例
+        Instance childInstance = loadChildInstance(funcDescriptor);
+        //子流程传递业务数据到父流程
+        childData2Parent(childInstance.latestState().payload, returnState.payload);
+        //移除父子关系
+        instance.childRen.remove(childInstance);
+        childInstance.parent = null;
+    }
+
+    private Instance loadChildInstance(FuncDescriptor funcDescriptor) {
+
+        //得到本节点的那个子流程实例ID
+        String childInstanceID = (String) funcDescriptor.getOptions().get(KEY_CHILDINSTANCE_ID);
+
+        //从流程实例中，得到本节点的那个子流程实例
+        return instance.childRen.stream()
+                .filter(pvmInstance1 -> pvmInstance1.getId().equals(childInstanceID))
+                .findAny()
+                .orElse(null);
+    }
+
+}
+
+```
+
+我们注意到，Sub中有处理第二次被调起的逻辑，那么是被谁调起的呢？其实是从End节点调起的。
+
+
+
+上述代码并没有考虑在取消情况下，子流程该如何处理，请读者自行思考。
+
 
 
 
