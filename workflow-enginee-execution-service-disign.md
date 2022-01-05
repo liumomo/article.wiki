@@ -1085,8 +1085,19 @@ public class Instance {
 
         Data dataTemp = data == null ? new Data() : data;
 
+        //初始化payLoad
         State<Data> initialState = new State<>();
         initialState.payload = dataTemp;
+
+        //找到Start节点
+        Func<Data> startFunc = aCase.funcs.id2Func.values().stream()
+                .filter(func -> Start.class.isAssignableFrom(func.getClass()))
+                .findAny().orElse(null);
+
+        if (startFunc == null) throw new RuntimeException("cann't find Start Node!");
+
+        //把Start节点加入到集合中
+        initialState.tobeStarted.add(new FuncDescriptor(startFunc.id));
 
         aCase.start(initialState);
     }
