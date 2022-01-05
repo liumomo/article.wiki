@@ -854,8 +854,99 @@ public class XOR extends Activity {
 对于后者，能够解决前者的问题，但又引出了新的问题：历史消息可能是旧消息，有可能同一消息被处理多次。
 所以，实际使用时，按照场景进行选择，或者自行派生Rx节点，自定义特殊监听消息逻辑。
 
+这里面有一个问题，监听历史的情况下，历史消息从哪里来呢？就是说，历史消息存在哪里。
+其实这里并没有严格的语义约束，只是一般情况下，都会存在状态(State)之中，这样如果状态回滚的话，历史也就一并回滚了，不会发生穿越的情况。
+
+按照上述思路，修改后的Data代码如下：
+
+```java
+
+public class Data extends HashMap<String, Object> implements Map<String, Object> {
+
+    private static final String MAP_KEY_FORKTOKENTS_MAP = "____MAP_KEY_FORKTOKENTS_MAP____";
+    private static final String MAP_KEY_MSG_HISTORY = "____MAP_KEY_MSG_HISTORY____";
 
 
+    public Data() {
+    }
+
+    public Map<String, Set<ForkToken>> getForkTokensMap() {
+        return (Map<String, Set<ForkToken>>) super.computeIfAbsent(MAP_KEY_FORKTOKENTS_MAP, k -> new HashMap<String, HashSet<ForkToken>>());
+    }
+
+
+    public List<Msg<?>> getMsgHistory() {
+        return (List<Msg<?>>) super.computeIfAbsent(MAP_KEY_MSG_HISTORY, k -> new ArrayList<Msg<?>>());
+    }
+
+}
+
+
+```
+
+
+Rx的代码如下：
+
+```java
+
+public class Rx extends Activity {
+
+    //监听模式
+    public static final String KEY_MODEL = "KEY_MODEL";
+    public static final String KEY_MSG = "KEY_MSG";
+    //监听历史
+    public static final String MODEL_LISTEN_AND_FIND = "MODEL_LISTEN_AND_FIND";
+    //监听未来
+    public static final String MODEL_LISTEN_ONLY = "MODEL_LISTEN_ONLY";
+
+    public Rx(String id, Map<String, Object> options) {
+        super(id);
+        this.options.putAll(options);
+    }
+
+    
+    //是否为我感兴趣的消息存在判断
+    protected boolean isMyMsg(FuncDescriptor funcDescriptor, Msg<?> msg) {
+        return msg.name.equals(options.get(KEY_MSG));
+    }
+
+    @Override
+    public void eventHandle(FuncDescriptor funcDescriptor, State<Data> nextState) {
+        if (isMyMsg(funcDescriptor, nextState.toIngMsg)) {
+            Transition next = outGoings.iterator().next();
+            next(nextState, next);
+            nextState.ing.remove(funcDescriptor);
+        }
+
+    }
+
+    @Override
+    protected Transition process(FuncDescriptor funcDescriptor, State<Data> nextState, boolean onEnter) {
+        //监听未来
+        if (MODEL_LISTEN_ONLY.equals(options.get(KEY_MODEL))) {
+            return null;
+        }
+
+        //监听历史
+        List<Msg<?>> msgHistory = nextState.payload.getMsgHistory();
+        //历史中查找消息
+        Msg<?> msg = msgHistory.stream()
+                .filter(x -> isMyMsg(funcDescriptor, x))
+                .findAny()
+                .orElse(null);
+
+        //找不到，则继续监听未来
+        if (msg == null) {
+            return null;
+        }
+
+        //找到则继续往下走
+        return outGoings.iterator().next();
+    }
+}
+
+
+```
 
 
 
