@@ -1166,7 +1166,46 @@ public class Sub extends Activity {
 
 ```
 
-我们注意到，Sub中有处理第二次被调起的逻辑，那么是被谁调起的呢？其实是从End节点调起的。
+相应的，End节点也需要进行修改，代码如下：
+
+
+```java
+
+public class End extends Activity {
+
+    public End(String id) {
+        super(id);
+    }
+
+    @Override
+    protected Transition process(FuncDescriptor funcDescriptor, State<Data> nextState, boolean onEnter) {
+        /*
+            nextState.setToNoneToDo(){
+                tobeStarted.clear();
+                ing.clear();
+            }
+         */
+        nextState.setToNoneToDo();
+
+        //是个子流程
+        if (instance.parent != null) {
+            //找到休眠中的那个Sub节点
+            FuncDescriptor funcDescriptorSub = instance.parent.allIngActivities().stream()
+                    .filter(ingFuncDescriptor ->
+                            instance.getId().equals(ingFuncDescriptor.getOptions().get(Sub.KEY_CHILDINSTANCE_ID)))
+                    .findFirst().get();
+
+
+            //提交
+            instance.parent.submitActivity(funcDescriptorSub);
+        }
+
+        return null;
+    }
+}
+
+
+```
 
 
 
