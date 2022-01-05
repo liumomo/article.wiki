@@ -595,11 +595,11 @@ public class Fork extends Node {
 
 public class Join extends Node {
 
-    public static final String KEY_FORK_ID="KEY_FORK_ID";
+    private final String forkID;
 
-    public Join(String id, Map<String, Object> options) {
+    public Join(String id, String forkID) {
         super(id);
-        this.options.putAll(options);
+        this.forkID=forkID;
     }
 
     @Override
@@ -617,8 +617,6 @@ public class Join extends Node {
 
     protected Transition next(State<Data> returnState) {
         ForkTokenManager forkTokenManager = ForkTokenManager.instance(returnState);
-
-        String forkID = (String) options.get(KEY_FORK_ID);
 
         //所有的token都持有
         if (!forkTokenManager.allInOneNode(forkID, id)) return null;
@@ -638,7 +636,7 @@ public class Join extends Node {
 
 ```
 
-需要注意的是，当生成Join对象时，需要把其对应的Fork的一些信息通过options的形式传递进去，否则无法使用！！！
+需要注意的是，当生成Join对象时，需要把其对应的Fork的一些信息传递进去，否则无法使用！！！
 
 
 #### 1.1.2.2 活动节点(Activity)
@@ -1339,11 +1337,12 @@ public class End extends Activity {
             FuncDescriptor funcDescriptorSub = instance.parent.allIngActivities().stream()
                     .filter(ingFuncDescriptor ->
                             instance.getId().equals(ingFuncDescriptor.getOptions().get(Sub.KEY_CHILDINSTANCE_ID)))
-                    .findFirst().get();
+                    .findFirst().orElse(null);
 
 
             //提交
-            instance.parent.submitActivity(funcDescriptorSub);
+            if (funcDescriptorSub != null)
+                instance.parent.submitActivity(funcDescriptorSub);
         }
 
         return null;
