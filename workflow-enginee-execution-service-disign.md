@@ -997,12 +997,147 @@ public class Tx extends Activity {
 ### 1.1.3 流程执行
 
 
+当有了流程定义之后，下一步就是发起这个流程了，也就是说流程要被执行。一个流程发起后，叫做一个流程实例。
+
+例如：请假流程是个流程定义，张三发起了这个流程，有了一个流程实例，李四发起了这个流程，又有了一个流程实例。
+
+一个流程定义会对应多个流程实例，它们会按照流程定义进行流转，在流转过程中，由于各自实例数据的不同，实际的流转情况并不相同。
+
+那么如何设计流程实例这个类呢？
+
+首先，一个流程实例必须要有流程定义，否则无法执行，其次，要有唯一标识，用以区分同一定义的不同实例。
+
+我们知道，流程实例的运作，其实就是个ISM，故，其是需要ISM作为底层支撑的。
+
+有了以上这些成员变量，应该定义哪些方法呢？如下：
+
+* start() , 开始一个流程实例的流转，这个是最基本的方法，必须要有。
+* start(Data data) , 以指定的数据开始一个流程的流转
+* List<FuncDescriptor> allIngActivities() ，流转过程中，会有一些Activity接进入到休眠状态，要能够得知这些节点
+* submitActivity(FuncDescriptor funcDescriptor) , 需要把某个休眠中的Activity重新激活
+* signal(Msg<?> msg) , 有时，需要给流程实例发送消息，让其继续流转
+* cancelIngActivity(FuncDescriptor funcDescriptor)，有些情况下，需要取消休眠状态中的某个Activity的执行
+* cancel()，也会取消整个流程实例的执行
+* boolean isComplete() ，判断流程实例是否已经执行完毕，进入休眠状态并不意味着流程实例执行完毕
+* State<Data> latestState()，得到流程实例当前的最新状态
+
+代码如下：
+
+```java
+
+public class Instance {
+
+    private String id;
+
+    //使用ISM最为底层核心运行时
+    private final Case<Data> aCase = new Case<>();
+
+    public Instance(String id, Definition2 definition) {
+        this.id = id;
+        aCase.funcs = definition;
+    }
+
+    public String getId() {
+        return id;
+    }
+
+    //激活某个休眠中的Activity
+    public void submitActivity(FuncDescriptor funcDescriptor) {
+
+        if (!(aCase.funcs.node(funcDescriptor.funcID) instanceof Activity))
+            throw new RuntimeException("only Activity can submit!");
+
+        if (!aCase.currentState.ing.contains(funcDescriptor)) {
+            throw new RuntimeException("can't find funcDescriptor in ing collection!");
+        }
+
+        aCase.transfer((latestState) -> {
+            Activity activity = (Activity) aCase.funcs.node(funcDescriptor.funcID);
+            //提交
+            activity.onSubmit(funcDescriptor, latestState);
+        });
+        //继续流转
+        aCase.resume();
+    }
+
+    //发送消息
+    public void signal(Msg<?> msg) {
+        //直接修改toIngMsg
+        aCase.transfer((latestState) -> {
+            latestState.toIngMsg = msg;
+        });
+
+        //继续流转
+        aCase.resume();
+    }
 
 
+    //开始一个流程实例的流转
+    public void start() {
+        start(null);
+    }
 
 
+    //以指定的数据开始一个流程的流转
+    public void start(Data data) {
+        if (aCase.currentState != null)
+            throw new RuntimeException("Instance has already started!");
+
+        Data dataTemp = data == null ? new Data() : data;
+
+        State<Data> initialState = new State<>();
+        initialState.payload = dataTemp;
+
+        aCase.start(initialState);
+    }
 
 
+    //取消进行中的某个Activity
+    public void cancelIngActivity(FuncDescriptor funcDescriptor) {
+
+        if (!(aCase.funcs.node(funcDescriptor.funcID) instanceof Activity))
+            throw new RuntimeException("only Activity can submit!");
+
+        if (!aCase.currentState.ing.contains(funcDescriptor)) {
+            throw new RuntimeException("can't find funcDescriptor in ing collection!");
+        }
+
+        aCase.transfer((latestState) -> {
+            latestState.ing.remove(funcDescriptor);
+        });
+
+    }
+
+    //取消整个流程实例的执行
+    public void cancel() {
+        aCase.transfer(State::setToNoneToDo);
+    }
+
+    //得到休眠状态中的Activity
+    public List<FuncDescriptor> allIngActivities() {
+        return new ArrayList<>(aCase.currentState.ing);
+    }
+
+    //流程实例是否已经执行完毕
+    public boolean isComplete() {
+
+        /*
+            public boolean noneToDo() {
+                if (!tobeStarted.isEmpty()) return false;
+                return ing.isEmpty();
+            }
+         */
+        return aCase.currentState.noneToDo();
+    }
+
+    //当前的最新状态
+    public State<Data> latestState() {
+        return aCase.currentState;
+    }
+}
+
+
+```
 
 
 ### 1.1.4 子流程
@@ -1207,6 +1342,34 @@ public class End extends Activity {
 
 ```
 
+相应的，Instance也需要进行修改，代码如下：
+
+```java
+
+public class Instance {
+
+    ......
+
+    public Instance parent;
+
+    public List<Instance> childRen = new ArrayList<>();
+
+    ......
+
+
+    public Instance(String id, Definition2 definition) {
+        this.id = id;
+        aCase.funcs = definition;
+        definition.id2Func.values()
+                .forEach(func -> ((Node2) func).instance = this);
+    }
+
+    ......
+
+}
+
+```
+
 
 
 上述代码并没有考虑在取消情况下，子流程该如何处理，请读者自行思考。
@@ -1222,6 +1385,12 @@ public class End extends Activity {
 
 注：为了方便演示和举例，示例代码有些冗余，实际生产环境还需进一步的封装和扩展。
 
-#### 1.3.1 HelloWord
+#### 1.2.1 Activity
+
+#### 1.2.2 Fork-Join
+
+#### 1.2.3 Rx-Tx
+
+#### 1.2.4 Sub
 
 
